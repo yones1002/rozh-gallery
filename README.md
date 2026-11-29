@@ -17,13 +17,14 @@ Rozh Gallery is a Laravel application prepared for local development in Docker. 
 
 The admin panel is not open to every authenticated user. The `users.is_admin` column defaults to false, and `User::canAccessPanel()` allows only an administrator into the `admin` panel. Guests are redirected to the login page. An authenticated non-admin receives HTTP 403.
 
-Shop domains such as categories, tags, products, blog posts, carts, orders, and payments are not implemented in this repository.
+Product categories, blog categories, and shared tags are implemented. Products, blog posts, carts, orders, discounts, and payments are not implemented yet.
 
 ## Main features
 
 | Area | What is implemented |
 | --- | --- |
 | Admin panel | Filament 4 at `/admin`, with login and a dashboard |
+| Catalog | Flat product categories, separate blog categories, and shared tags |
 | Authorization | Server-side `FilamentUser` check on `is_admin` |
 | Admin provisioning | Interactive `php artisan make:admin` command |
 | API authentication | Laravel Sanctum token guard |
@@ -170,7 +171,7 @@ Set these values yourself. Do not commit `.env`.
 
 `SESSION_DRIVER`, `CACHE_STORE`, and `QUEUE_CONNECTION` are `database`. They use the MySQL service. Redis variables in `.env.example` are unused defaults from the Laravel skeleton.
 
-PHPUnit reads `phpunit.xml`. `DB_HOST` and `DB_PORT` there do not overwrite variables already provided by Compose, so tests inside `app` reach the `db` service and the `rozh_gallery_testing` database. They do not refresh `rozh_gallery`.
+PHPUnit reads `phpunit.xml` and `tests/bootstrap.php`. `DB_DATABASE` is forced to `rozh_gallery_testing`. `DB_HOST` and `DB_PORT` stay overridable, so tests inside `app` reach the `db` service without refreshing `rozh_gallery`.
 
 ## Running the application
 
@@ -338,7 +339,7 @@ docker compose exec app php artisan test
 
 Feature tests that use `RefreshDatabase` rebuild `rozh_gallery_testing` only. The `rozh_gallery` database, including the administrator, stays in place.
 
-A passing suite currently covers the welcome page, guest denial, non-admin denial, administrator access, mass-assignment protection for `is_admin`, and the `make:admin` command.
+A passing suite currently covers the welcome page, guest denial, non-admin denial, administrator access, mass-assignment protection for `is_admin`, the `make:admin` command, catalog management, and the public category, blog category, and tag endpoints.
 
 ## Filament admin panel
 
@@ -348,36 +349,56 @@ The panel id is `admin` and its path is `/admin`.
 | --- | --- |
 | Guest | Redirect to `/admin/login` |
 | User with `is_admin` false | Login form rejects the account. A direct request returns 403. |
-| User with `is_admin` true | Dashboard |
+| User with `is_admin` true | Dashboard, catalog management |
 
 `is_admin` is not mass assignable. Registration or `User::create()` cannot set it. `make:admin` assigns it explicitly and hashes the password through the model cast.
 
 Sign-in URL: <http://localhost:8000/admin/login>
 
+Catalog management, available only to an administrator:
+
+| Section | URL |
+| --- | --- |
+| Product categories | <http://localhost:8000/admin/categories> |
+| Blog categories | <http://localhost:8000/admin/blog-categories> |
+| Tags | <http://localhost:8000/admin/tags> |
+
+Product categories can store one public image on the `public` disk under `storage/app/public/categories`. Create the public link once with `docker compose exec app php artisan storage:link`. Categories are flat: a category has no parent. Blog categories are a separate table and have no image. Tags have a name and a slug only. Slugs are unique, generated from the name, and can be edited. A product or a post cannot be attached yet, because those tables do not exist.
+
 ## API overview
 
-The only application API route is the Sanctum current-user endpoint.
+Public catalog routes return only the fields needed for display. Category and blog category lists include active records. The tag list includes every tag. There is no admin API in this stage.
 
 | Method | Path | Authentication | Success | No credentials |
 | --- | --- | --- | --- | --- |
 | `GET` | `/api/user` | `Authorization: Bearer <token>` | JSON user | `401` with `{"message":"Unauthenticated."}` |
+| `GET` | `/api/categories` | Public | Active product categories | Same JSON list |
+| `GET` | `/api/blog-categories` | Public | Active blog categories | Same JSON list |
+| `GET` | `/api/tags` | Public | Tags ordered by name | Same JSON list |
 
-Send `Accept: application/json`. Without that header Laravel treats the request as a browser visit and looks for a web `login` route, which this application does not define.
+A product category object contains `id`, `name`, `slug`, `description`, and `image`. `image` is a public URL, or `null`. A blog category object contains `id`, `name`, `slug`, and `description`. A tag object contains `id`, `name`, and `slug`.
+
+Send `Accept: application/json` for `/api/user`. Without that header Laravel treats the request as a browser visit and looks for a web `login` route, which this application does not define. The catalog routes accept a normal JSON request.
 
 ```bash
 curl -H 'Accept: application/json' http://localhost:8000/api/user
+curl http://localhost:8000/api/categories
+curl http://localhost:8000/api/blog-categories
+curl http://localhost:8000/api/tags
 ```
 
-Issue a token from your own authenticated client code or a controlled Artisan session when an API client is added. No public catalog or checkout endpoints exist yet.
+Issue a token from your own authenticated client code or a controlled Artisan session when an API client is added. No product, cart, order, or payment endpoints exist yet.
 
 ## Project directory structure
 
 ```text
 .
 ├── app/
-│   ├── Console/Commands/CreateAdminCommand.php
-│   ├── Models/User.php
-│   └── Providers/Filament/AdminPanelProvider.php
+│   ├── Filament/Resources/
+│   ├── Http/Controllers/Api/
+│   ├── Http/Resources/
+│   ├── Models/
+│   └── Support/Slug.php
 ├── database/migrations/
 ├── docker/
 │   ├── entrypoint.sh
@@ -407,7 +428,7 @@ Issue a token from your own authenticated client code or a controlled Artisan se
 | `/admin` returns 403 after login | The account has `is_admin` false. Create an administrator with `make:admin`. |
 | `make:admin` crashes with `stty: invalid argument` | Run it through `docker compose exec app php artisan make:admin`. The command also falls back to Symfony questions because this host's `stty` can reject Laravel Prompts. If the terminal stops echoing, run `reset`. |
 | Vite assets fail in the browser | Start Vite with the documented port `5174`. Another project may already own `5173`. |
-| Tests try to refresh the wrong database | Run them with `docker compose exec app php artisan test`, not against a shell where `DB_DATABASE` is already exported as `rozh_gallery`. |
+| Tests try to refresh the wrong database | Run `docker compose exec app php artisan test`. The suite forces `rozh_gallery_testing` and stops before `RefreshDatabase` if the connection points anywhere else. |
 | Permission errors in `storage` | The container user id must match the host owner. The default build arg is `UID=1000`. Rebuild with `UID=$(id -u) GID=$(id -g) docker compose up -d --build`. |
 | Data disappeared after Compose changes | Check that the volume `rozh-gallery-mysql-data` still exists with `docker volume ls`. Restore `backups/rozh_gallery-pre-compose.sql` or dump the original container. Do not recreate the volume. |
 
