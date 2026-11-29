@@ -371,14 +371,14 @@ Public catalog routes return only the fields needed for display. Category and bl
 
 | Method | Path | Authentication | Success | No credentials |
 | --- | --- | --- | --- | --- |
-| `GET` | `/api/user` | `Authorization: Bearer <token>` | JSON user | `401` with `{"message":"Unauthenticated."}` |
+| `GET` | `/api/user` | `Authorization: Bearer <token>` | JSON user | `401` in the standard API envelope |
 | `GET` | `/api/categories` | Public | Active product categories | Same JSON list |
 | `GET` | `/api/blog-categories` | Public | Active blog categories | Same JSON list |
 | `GET` | `/api/tags` | Public | Tags ordered by name | Same JSON list |
 
-A product category object contains `id`, `name`, `slug`, `description`, and `image`. `image` is a public URL, or `null`. A blog category object contains `id`, `name`, `slug`, and `description`. A tag object contains `id`, `name`, and `slug`.
+Catalog lists use one JSON envelope: `data`, `message`, `next`, `errors`, `meta`, and `links`. A successful list leaves `message`, `next`, and `errors` null, and `meta` and `links` empty objects. Each product category in `data` contains `id`, `name`, `slug`, `description`, and `image`. `image` is a public URL, or `null`. A blog category contains `id`, `name`, `slug`, and `description`. A tag contains `id`, `name`, and `slug`. These three lists are cached for 300 seconds (`config/catalog.php`). Creating, editing, or deleting a record drops that list's cache only.
 
-Send `Accept: application/json` for `/api/user`. Without that header Laravel treats the request as a browser visit and looks for a web `login` route, which this application does not define. The catalog routes accept a normal JSON request.
+API errors use the same envelope. Web pages and the Filament panel keep Laravel's normal redirects and HTML. The authenticated user endpoint still returns the user object on success.
 
 ```bash
 curl -H 'Accept: application/json' http://localhost:8000/api/user
@@ -396,7 +396,9 @@ Issue a token from your own authenticated client code or a controlled Artisan se
 ├── app/
 │   ├── Filament/Resources/
 │   ├── Http/Controllers/Api/
-│   ├── Http/Resources/
+│   ├── Http/Resources/Category/
+│   ├── Http/Resources/BlogCategory/
+│   ├── Http/Resources/Tag/
 │   ├── Models/
 │   └── Support/Slug.php
 ├── database/migrations/
@@ -423,7 +425,7 @@ Issue a token from your own authenticated client code or a controlled Artisan se
 | `DB_PASSWORD is required` | `.env` has an empty `DB_PASSWORD`, or Compose was started from another directory. |
 | Host Artisan cannot connect | Host tools must use `127.0.0.1:3308`. Inside Compose the host is `db` and the port is `3306`. |
 | Web pages report connection refused to `127.0.0.1:3306` | Confirm `app` was started with `php artisan serve --no-reload`, then run `docker compose up -d --force-recreate --no-deps app`. |
-| `GET /api/user` in a browser shows an error page | Call it with `Accept: application/json`. The unauthenticated API response is HTTP 401. |
+| `GET /api/user` without a token | The response is HTTP 401 and the standard API envelope. A bearer token is required for the user payload. |
 | Port `8000`, `3308`, or `5174` is in use | Stop the other listener or change only the published port in `compose.yaml`. Keep the internal MySQL port at `3306`. |
 | `/admin` returns 403 after login | The account has `is_admin` false. Create an administrator with `make:admin`. |
 | `make:admin` crashes with `stty: invalid argument` | Run it through `docker compose exec app php artisan make:admin`. The command also falls back to Symfony questions because this host's `stty` can reject Laravel Prompts. If the terminal stops echoing, run `reset`. |

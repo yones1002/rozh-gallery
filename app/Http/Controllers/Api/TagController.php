@@ -3,18 +3,28 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Http\Resources\TagResource;
+use App\Http\Resources\Tag\TagMiniResource;
 use App\Models\Tag;
-use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use App\Services\ResponseService;
+use App\Support\CatalogCache;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 class TagController extends Controller
 {
-    public function index(): AnonymousResourceCollection
+    public function index(Request $request, ResponseService $responses): JsonResponse
     {
-        $tags = Tag::query()
-            ->orderBy('name')
-            ->get();
+        $tags = CatalogCache::remember(
+            CatalogCache::key(CatalogCache::TAGS, $request->only(CatalogCache::TAG_QUERY)),
+            function (): array {
+                return TagMiniResource::collection(
+                    Tag::query()
+                        ->orderBy('name')
+                        ->get(),
+                )->resolve();
+            },
+        );
 
-        return TagResource::collection($tags);
+        return $responses->success($tags);
     }
 }

@@ -1,15 +1,17 @@
 <?php
 
-namespace App\Http\Resources;
+namespace App\Http\Resources\BlogCategory;
 
-use App\Models\Category;
+use App\Models\BlogCategory;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
-/** @mixin Category */
-class CategoryResource extends JsonResource
+/** @mixin BlogCategory */
+class BlogCategoryMiniResource extends JsonResource
 {
     /**
+     * Public list fields. Inactive state and timestamps stay off this payload.
+     *
      * @return array<string, mixed>
      */
     public function toArray(Request $request): array
@@ -19,7 +21,6 @@ class CategoryResource extends JsonResource
             'name' => $this->name,
             'slug' => $this->slug,
             'description' => $this->description,
-            'image' => $this->imageUrl(),
         ];
     }
 }

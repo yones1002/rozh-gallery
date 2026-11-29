@@ -1,13 +1,17 @@
 <?php
 
-namespace App\Http\Resources;
+namespace App\Http\Resources\Category;
 
-use App\Models\Tag;
+use App\Models\Category;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
-/** @mixin Tag */
-class TagResource extends JsonResource
+/**
+ * Detail payload for one product category.
+ *
+ * @mixin Category
+ */
+class CategoryResource extends JsonResource
 {
     /**
      * @return array<string, mixed>
@@ -18,6 +22,8 @@ class TagResource extends JsonResource
             'id' => $this->id,
             'name' => $this->name,
             'slug' => $this->slug,
+            'description' => $this->description,
+            'image' => $this->imageUrl(),
         ];
     }
 }

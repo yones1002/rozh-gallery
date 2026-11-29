@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\GeneratesSlug;
+use App\Support\CatalogCache;
 use Database\Factories\CategoryFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -75,6 +76,9 @@ class Category extends Model
 
             self::deleteManagedImageIfUnreferenced(is_string($image) ? $image : null);
         });
+
+        static::saved(fn () => CatalogCache::forget(CatalogCache::CATEGORIES));
+        static::deleted(fn () => CatalogCache::forget(CatalogCache::CATEGORIES));
     }
 
     public function imageUrl(): ?string
