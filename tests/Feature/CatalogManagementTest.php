@@ -2,24 +2,24 @@
 
 namespace Tests\Feature;
 
-use App\Filament\Resources\BlogCategoryResource\Pages\CreateBlogCategory;
-use App\Filament\Resources\BlogCategoryResource\Pages\EditBlogCategory;
+use App\Enums\CategoryUsage;
 use App\Filament\Resources\CategoryResource\Pages\CreateCategory;
 use App\Filament\Resources\CategoryResource\Pages\EditCategory;
 use App\Filament\Resources\CategoryResource\Pages\ListCategories;
 use App\Filament\Resources\TagResource\Pages\CreateTag;
 use App\Filament\Resources\TagResource\Pages\EditTag;
-use App\Models\BlogCategory;
 use App\Models\Category;
 use App\Models\Tag;
 use App\Models\User;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
+use RuntimeException;
 use Symfony\Component\HttpFoundation\File\UploadedFile as SymfonyUploadedFile;
 use Tests\TestCase;
 
@@ -44,6 +44,7 @@ class CatalogManagementTest extends TestCase
                 'name' => 'Floral',
                 'slug' => 'floral',
                 'description' => 'Light florals',
+                'usage' => CategoryUsage::Product->value,
                 'is_active' => true,
             ])
             ->call('create')
@@ -54,6 +55,7 @@ class CatalogManagementTest extends TestCase
             'slug' => 'floral',
             'description' => 'Light florals',
             'is_active' => true,
+            'usage' => CategoryUsage::Product->value,
         ]);
     }
 
@@ -153,8 +155,9 @@ class CatalogManagementTest extends TestCase
         $english = Category::query()->create([
             'name' => 'Rose Oud',
         ]);
-        $persian = BlogCategory::query()->create([
+        $persian = Category::query()->create([
             'name' => 'عطر مردانه',
+            'usage' => CategoryUsage::Post,
         ]);
         $custom = Tag::query()->create([
             'name' => 'Citrus',
@@ -166,38 +169,41 @@ class CatalogManagementTest extends TestCase
         $this->assertSame('fresh-citrus', $custom->slug);
     }
 
-    public function test_admin_can_create_a_blog_category(): void
+    public function test_admin_can_create_a_post_category(): void
     {
         $this->actingAs($this->admin());
 
-        Livewire::test(CreateBlogCategory::class)
+        Livewire::test(CreateCategory::class)
             ->fillForm([
                 'name' => 'Notes',
                 'slug' => 'notes',
                 'description' => 'Stories about scent',
+                'usage' => CategoryUsage::Post->value,
                 'is_active' => false,
             ])
             ->call('create')
             ->assertHasNoFormErrors();
 
-        $this->assertDatabaseHas('blog_categories', [
+        $this->assertDatabaseHas('categories', [
             'name' => 'Notes',
             'slug' => 'notes',
             'description' => 'Stories about scent',
+            'usage' => CategoryUsage::Post->value,
             'is_active' => false,
         ]);
     }
 
-    public function test_blog_category_slug_must_be_unique(): void
+    public function test_a_post_category_cannot_reuse_a_product_category_slug(): void
     {
-        BlogCategory::factory()->create(['slug' => 'notes']);
+        Category::factory()->create(['slug' => 'notes']);
 
         $this->actingAs($this->admin());
 
-        Livewire::test(CreateBlogCategory::class)
+        Livewire::test(CreateCategory::class)
             ->fillForm([
                 'name' => 'More notes',
                 'slug' => 'notes',
+                'usage' => CategoryUsage::Post->value,
                 'is_active' => true,
             ])
             ->call('create')
@@ -240,7 +246,7 @@ class CatalogManagementTest extends TestCase
     public function test_guest_cannot_open_catalog_management(): void
     {
         $this->get('/admin/categories')->assertRedirect('/admin/login');
-        $this->get('/admin/blog-categories')->assertRedirect('/admin/login');
+        $this->get('/admin/blog-categories')->assertNotFound();
         $this->get('/admin/tags')->assertRedirect('/admin/login');
     }
 
@@ -251,7 +257,7 @@ class CatalogManagementTest extends TestCase
         $this->assertFalse($user->is_admin);
 
         $this->actingAs($user)->get('/admin/categories')->assertForbidden();
-        $this->actingAs($user)->get('/admin/blog-categories')->assertForbidden();
+        $this->actingAs($user)->get('/admin/blog-categories')->assertNotFound();
         $this->actingAs($user)->get('/admin/tags')->assertForbidden();
     }
 
@@ -260,7 +266,7 @@ class CatalogManagementTest extends TestCase
         $this->actingAs($this->admin());
 
         $this->get('/admin/categories')->assertOk();
-        $this->get('/admin/blog-categories')->assertOk();
+        $this->get('/admin/blog-categories')->assertNotFound();
         $this->get('/admin/tags')->assertOk();
     }
 
@@ -278,10 +284,10 @@ class CatalogManagementTest extends TestCase
 
         $this->assertSame('woody', $category->fresh()->slug);
 
-        $blogCategory = BlogCategory::factory()->create(['slug' => 'زنانه']);
-        BlogCategory::factory()->create(['name' => 'مردانه', 'slug' => 'مردانه']);
+        $blogCategory = Category::factory()->forPosts()->create(['slug' => 'زنانه']);
+        Category::factory()->forPosts()->create(['name' => 'مردانه', 'slug' => 'مردانه']);
 
-        Livewire::test(EditBlogCategory::class, ['record' => $blogCategory->getKey()])
+        Livewire::test(EditCategory::class, ['record' => $blogCategory->getKey()])
             ->fillForm(['slug' => 'مردانه'])
             ->call('save')
             ->assertHasFormErrors(['slug' => 'unique']);
@@ -390,7 +396,7 @@ class CatalogManagementTest extends TestCase
 
     public function test_a_name_that_cannot_make_a_slug_is_rejected(): void
     {
-        foreach ([Category::class, BlogCategory::class, Tag::class] as $model) {
+        foreach ([Category::class, Tag::class] as $model) {
             try {
                 $model::query()->create(['name' => '!!!']);
                 $this->fail($model.' saved an empty slug.');
@@ -404,7 +410,7 @@ class CatalogManagementTest extends TestCase
 
     public function test_a_database_slug_collision_becomes_a_validation_error(): void
     {
-        foreach ([Category::class, BlogCategory::class, Tag::class] as $model) {
+        foreach ([Category::class, Tag::class] as $model) {
             $model::factory()->create(['name' => 'Floral', 'slug' => 'floral']);
 
             try {
@@ -754,6 +760,146 @@ class CatalogManagementTest extends TestCase
 
         Storage::disk('public')->assertExists('secrets.txt');
         Storage::disk('public')->assertExists('categories/keep.png');
+    }
+
+    public function test_a_rolled_back_image_change_keeps_the_old_file_and_drops_the_new_one(): void
+    {
+        Storage::fake('public');
+        Storage::disk('public')->put('categories/old.png', 'old');
+        Storage::disk('public')->put('categories/new.png', 'new');
+
+        $category = Category::factory()->create([
+            'slug' => 'amber',
+            'image' => 'categories/old.png',
+        ]);
+
+        try {
+            DB::transaction(function () use ($category): void {
+                $category->update(['image' => 'categories/new.png']);
+
+                throw new RuntimeException('rollback');
+            });
+        } catch (RuntimeException $exception) {
+            $this->assertSame('rollback', $exception->getMessage());
+        }
+
+        $this->assertSame('categories/old.png', $category->fresh()->image);
+        Storage::disk('public')->assertExists('categories/old.png');
+        Storage::disk('public')->assertMissing('categories/new.png');
+    }
+
+    public function test_a_rolled_back_delete_keeps_the_image_file(): void
+    {
+        Storage::fake('public');
+        Storage::disk('public')->put('categories/old.png', 'old');
+
+        $category = Category::factory()->create([
+            'slug' => 'amber',
+            'image' => 'categories/old.png',
+        ]);
+
+        try {
+            DB::transaction(function () use ($category): void {
+                $category->delete();
+
+                throw new RuntimeException('rollback');
+            });
+        } catch (RuntimeException $exception) {
+            $this->assertSame('rollback', $exception->getMessage());
+        }
+
+        $this->assertModelExists($category);
+        $this->assertSame('categories/old.png', Category::query()->findOrFail($category->getKey())->image);
+        Storage::disk('public')->assertExists('categories/old.png');
+    }
+
+    public function test_an_inner_commit_then_outer_rollback_restores_the_old_image(): void
+    {
+        Storage::fake('public');
+        Storage::disk('public')->put('categories/old.png', 'old');
+        Storage::disk('public')->put('categories/new.png', 'new');
+
+        $category = Category::factory()->create([
+            'slug' => 'amber',
+            'image' => 'categories/old.png',
+        ]);
+
+        try {
+            DB::transaction(function () use ($category): void {
+                DB::transaction(function () use ($category): void {
+                    $category->update(['image' => 'categories/new.png']);
+                });
+
+                throw new RuntimeException('rollback');
+            });
+        } catch (RuntimeException $exception) {
+            $this->assertSame('rollback', $exception->getMessage());
+        }
+
+        $this->assertSame('categories/old.png', $category->fresh()->image);
+        Storage::disk('public')->assertExists('categories/old.png');
+        Storage::disk('public')->assertMissing('categories/new.png');
+    }
+
+    public function test_a_sibling_rollback_keeps_a_new_image_owned_by_the_outer_transaction(): void
+    {
+        Storage::fake('public');
+        Storage::disk('public')->put('categories/old.png', 'old');
+        Storage::disk('public')->put('categories/new.png', 'new');
+
+        $category = Category::factory()->create([
+            'slug' => 'amber',
+            'image' => 'categories/old.png',
+        ]);
+
+        DB::transaction(function () use ($category): void {
+            DB::transaction(function () use ($category): void {
+                $category->update(['image' => 'categories/new.png']);
+            });
+
+            try {
+                DB::transaction(function (): void {
+                    throw new RuntimeException('sibling');
+                });
+            } catch (RuntimeException $exception) {
+                $this->assertSame('sibling', $exception->getMessage());
+            }
+        });
+
+        $this->assertSame('categories/new.png', $category->fresh()->image);
+        Storage::disk('public')->assertMissing('categories/old.png');
+        Storage::disk('public')->assertExists('categories/new.png');
+    }
+
+    public function test_a_rolled_back_image_is_kept_when_another_category_uses_it(): void
+    {
+        Storage::fake('public');
+        Storage::disk('public')->put('categories/old.png', 'old');
+        Storage::disk('public')->put('categories/shared.png', 'shared');
+
+        $category = Category::factory()->create([
+            'slug' => 'amber',
+            'image' => 'categories/old.png',
+        ]);
+        $other = Category::factory()->create([
+            'slug' => 'other',
+            'image' => 'categories/shared.png',
+        ]);
+
+        try {
+            DB::transaction(function () use ($category): void {
+                $category->update(['image' => 'categories/shared.png']);
+
+                throw new RuntimeException('rollback');
+            });
+        } catch (RuntimeException $exception) {
+            $this->assertSame('rollback', $exception->getMessage());
+        }
+
+        $this->assertSame('categories/old.png', $category->fresh()->image);
+        $this->assertSame('categories/shared.png', $other->fresh()->image);
+        Storage::disk('public')->assertExists('categories/old.png');
+        Storage::disk('public')->assertExists('categories/shared.png');
     }
 
     private function admin(): User

@@ -2,8 +2,8 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Http\Collections\Category\CategoryCollection;
 use App\Http\Controllers\Controller;
-use App\Http\Resources\Category\CategoryMiniResource;
 use App\Models\Category;
 use App\Services\ResponseService;
 use App\Support\CatalogCache;
@@ -14,18 +14,18 @@ class CategoryController extends Controller
 {
     public function index(Request $request, ResponseService $responses): JsonResponse
     {
-        $categories = CatalogCache::remember(
-            CatalogCache::key(CatalogCache::CATEGORIES, $request->only(CatalogCache::CATEGORY_QUERY)),
-            function (): array {
-                return CategoryMiniResource::collection(
-                    Category::query()
-                        ->where('is_active', true)
-                        ->orderBy('name')
-                        ->get(),
-                )->resolve();
-            },
-        );
+        $parameters = CatalogCache::pageParameters($request);
 
-        return $responses->success($categories);
+        $categories = Category::query()
+            ->forProducts()
+            ->active()
+            ->orderBy('name')
+            ->orderBy('id')
+            ->paginate(perPage: $parameters['per_page'], page: $parameters['page']);
+
+        return $responses->paginated(
+            paginator: $categories,
+            collection: CategoryCollection::class,
+        );
     }
 }

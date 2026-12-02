@@ -2,7 +2,7 @@
 
 namespace App\Support;
 
-use Closure;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 
 final class CatalogCache
@@ -14,32 +14,42 @@ final class CatalogCache
     public const TAGS = 'catalog.tags';
 
     /**
-     * Query parameters that change the product category list.
-     * The current endpoint ignores the query string, so this list is empty.
+     * Page and page size are the only parameters that change a public list.
      *
-     * @var list<string>
+     * @return array{page: int, per_page: int}
      */
-    public const CATEGORY_QUERY = [];
-
-    /**
-     * @var list<string>
-     */
-    public const BLOG_CATEGORY_QUERY = [];
-
-    /**
-     * @var list<string>
-     */
-    public const TAG_QUERY = [];
-
-    /**
-     * @template T
-     *
-     * @param  Closure(): T  $callback
-     * @return T
-     */
-    public static function remember(string $key, Closure $callback): mixed
+    public static function pageParameters(Request $request): array
     {
-        return Cache::remember($key, self::ttl(), $callback);
+        $page = $request->query('page', 1);
+        $page = is_numeric($page) ? (int) $page : 1;
+
+        return [
+            'page' => max(1, $page),
+            'per_page' => self::perPage(),
+        ];
+    }
+
+    public static function perPage(): int
+    {
+        return max(1, (int) config('catalog.list_per_page', 15));
+    }
+
+    public static function listKey(string $name, Request $request, ?int $userId = null): string
+    {
+        return self::key($name, self::pageParameters($request), $userId);
+    }
+
+    /**
+     * Public response key. The route keeps two lists from sharing a page entry.
+     * Only page and per_page change the payload. Other query keys stay out.
+     */
+    public static function responseKey(string $name, Request $request): string
+    {
+        $parameters = self::pageParameters($request);
+        $route = $request->route();
+        $parameters['route'] = $route?->getName() ?? $request->path();
+
+        return self::key($name, $parameters);
     }
 
     /**

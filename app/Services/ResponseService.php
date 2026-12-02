@@ -3,12 +3,19 @@
 namespace App\Services;
 
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Http\Response;
+use Illuminate\Pagination\LengthAwarePaginator;
+use InvalidArgumentException;
 use stdClass;
 
 final class ResponseService
 {
+    public const ITEMS = 'items';
+
+    public const ITEM = 'item';
+
+    public const PAGE = 'page';
+
     /**
      * @param  array<string, mixed>  $meta
      * @param  array<string, mixed>  $links
@@ -22,16 +29,6 @@ final class ResponseService
         array $meta = [],
         array $links = [],
     ): JsonResponse {
-        [$data, $resourceMeta, $resourceLinks] = $this->unwrap($data);
-
-        if ($meta === []) {
-            $meta = $resourceMeta;
-        }
-
-        if ($links === []) {
-            $links = $resourceLinks;
-        }
-
         if ($next === null && array_key_exists('next', $links)) {
             $next = $links['next'];
         }
@@ -49,6 +46,76 @@ final class ResponseService
     public function success(mixed $data = null, ?string $message = null): JsonResponse
     {
         return $this->response($data, $message);
+    }
+
+    /**
+     * Paginated list. The collection turns one model into an array.
+     *
+     * @param  class-string  $collection
+     */
+    public function paginated(LengthAwarePaginator $paginator, string $collection, ?string $message = null): JsonResponse
+    {
+        $items = [];
+
+        foreach ($paginator->getCollection() as $model) {
+            $items[] = $this->collectItem($model, $collection);
+        }
+
+        return $this->response(
+            data: [
+                self::ITEMS => $items,
+                self::PAGE => $this->page($paginator),
+            ],
+            message: $message,
+            next: $paginator->nextPageUrl(),
+            links: [
+                'first' => $paginator->url(1),
+                'last' => $paginator->url($paginator->lastPage()),
+                'prev' => $paginator->previousPageUrl(),
+                'next' => $paginator->nextPageUrl(),
+            ],
+        );
+    }
+
+    /**
+     * One object shape for every single-record response.
+     *
+     * @param  array<string, mixed>  $item
+     */
+    public function single(array $item, ?string $message = null): JsonResponse
+    {
+        return $this->response([
+            self::ITEM => $item,
+        ], $message);
+    }
+
+    /**
+     * @param  class-string  $collection
+     * @return array<string, mixed>
+     */
+    private function collectItem(mixed $model, string $collection): array
+    {
+        $instance = new $collection($model);
+        $item = $instance->collect();
+
+        if (! is_array($item)) {
+            throw new InvalidArgumentException('A list collection must return an array.');
+        }
+
+        return $item;
+    }
+
+    /**
+     * @return array{current_page: int, last_page: int, per_page: int, total: int}
+     */
+    private function page(LengthAwarePaginator $paginator): array
+    {
+        return [
+            'current_page' => $paginator->currentPage(),
+            'last_page' => $paginator->lastPage(),
+            'per_page' => $paginator->perPage(),
+            'total' => $paginator->total(),
+        ];
     }
 
     public function created(mixed $data = null, ?string $message = null): JsonResponse
@@ -127,22 +194,6 @@ final class ResponseService
     public function noContent(): Response
     {
         return response()->noContent();
-    }
-
-    /**
-     * @return array{0: mixed, 1: array<string, mixed>, 2: array<string, mixed>}
-     */
-    private function unwrap(mixed $data): array
-    {
-        if (! $data instanceof JsonResource) {
-            return [$data ?? [], [], []];
-        }
-
-        $payload = $data->response()->getData(true);
-        $meta = is_array($payload['meta'] ?? null) ? $payload['meta'] : [];
-        $links = is_array($payload['links'] ?? null) ? $payload['links'] : [];
-
-        return [$payload['data'] ?? [], $meta, $links];
     }
 
     /**
