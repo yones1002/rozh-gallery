@@ -2,8 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Http\Resources\Category\CategoryMiniResource;
-use App\Http\Resources\Category\CategoryResource;
+use App\Http\Collections\Category\CategoryCollection;
 use App\Models\Category;
 use App\Services\ResponseService;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -30,47 +29,51 @@ class ApiResponseTest extends TestCase
             'image' => 'categories/floral.jpg',
         ]);
 
-        $detail = $this->http(app(ResponseService::class)->success(new CategoryResource($category)));
+        $detail = $this->http(app(ResponseService::class)->single(
+            (new CategoryCollection($category))->collect(),
+        ));
 
         $detail->assertOk()
-            ->assertJsonPath('data.id', $category->id)
-            ->assertJsonPath('data.name', 'Floral')
-            ->assertJsonPath('data.slug', 'floral')
-            ->assertJsonPath('data.description', 'Light florals')
-            ->assertJsonPath('data.image', $category->imageUrl())
+            ->assertJsonPath('data.item.id', $category->id)
+            ->assertJsonPath('data.item.name', 'Floral')
+            ->assertJsonPath('data.item.slug', 'floral')
+            ->assertJsonPath('data.item.description', 'Light florals')
+            ->assertJsonPath('data.item.image', $category->imageUrl())
             ->assertJsonPath('message', null)
             ->assertJsonPath('errors', null)
-            ->assertJsonMissingPath('data.is_active')
-            ->assertJsonMissingPath('data.created_at');
+            ->assertJsonMissingPath('data.item.is_active')
+            ->assertJsonMissingPath('data.item.created_at');
+        $this->assertStringContainsString('"meta":{}', $detail->getContent());
 
-        $list = $this->http(app(ResponseService::class)->success(
-            CategoryMiniResource::collection(Category::query()->orderBy('name')->get()),
+        $list = $this->http(app(ResponseService::class)->paginated(
+            paginator: Category::query()->orderBy('name')->paginate(perPage: 15, page: 1),
+            collection: CategoryCollection::class,
         ));
 
         $list->assertOk()
-            ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.slug', 'floral')
-            ->assertJsonPath('next', null)
-            ->assertJsonMissingPath('data.0.is_active');
+            ->assertJsonCount(1, 'data.items')
+            ->assertJsonPath('data.items.0.slug', 'floral')
+            ->assertJsonPath('data.page.total', 1)
+            ->assertJsonMissingPath('data.items.0.is_active')
+            ->assertJsonMissingPath('data.categories');
         $this->assertStringContainsString('"meta":{}', $list->getContent());
     }
 
-    public function test_a_paginated_collection_keeps_meta_and_links(): void
+    public function test_a_paginated_collection_keeps_page_and_links(): void
     {
         Category::factory()->count(3)->create();
 
-        $response = $this->http(app(ResponseService::class)->success(
-            CategoryMiniResource::collection(
-                Category::query()->orderBy('id')->paginate(2),
-            ),
+        $response = $this->http(app(ResponseService::class)->paginated(
+            paginator: Category::query()->orderBy('id')->paginate(perPage: 2, page: 1),
+            collection: CategoryCollection::class,
         ));
 
         $response->assertOk()
-            ->assertJsonCount(2, 'data')
-            ->assertJsonPath('meta.current_page', 1)
-            ->assertJsonPath('meta.per_page', 2)
-            ->assertJsonPath('meta.total', 3)
-            ->assertJsonPath('meta.last_page', 2)
+            ->assertJsonCount(2, 'data.items')
+            ->assertJsonPath('data.page.current_page', 1)
+            ->assertJsonPath('data.page.per_page', 2)
+            ->assertJsonPath('data.page.total', 3)
+            ->assertJsonPath('data.page.last_page', 2)
             ->assertJsonPath('links.prev', null);
 
         $this->assertNotNull($response->json('links.first'));

@@ -2,8 +2,8 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Http\Collections\Tag\TagCollection;
 use App\Http\Controllers\Controller;
-use App\Http\Resources\Tag\TagMiniResource;
 use App\Models\Tag;
 use App\Services\ResponseService;
 use App\Support\CatalogCache;
@@ -14,17 +14,16 @@ class TagController extends Controller
 {
     public function index(Request $request, ResponseService $responses): JsonResponse
     {
-        $tags = CatalogCache::remember(
-            CatalogCache::key(CatalogCache::TAGS, $request->only(CatalogCache::TAG_QUERY)),
-            function (): array {
-                return TagMiniResource::collection(
-                    Tag::query()
-                        ->orderBy('name')
-                        ->get(),
-                )->resolve();
-            },
-        );
+        $parameters = CatalogCache::pageParameters($request);
 
-        return $responses->success($tags);
+        $tags = Tag::query()
+            ->orderBy('name')
+            ->orderBy('id')
+            ->paginate(perPage: $parameters['per_page'], page: $parameters['page']);
+
+        return $responses->paginated(
+            paginator: $tags,
+            collection: TagCollection::class,
+        );
     }
 }

@@ -17,14 +17,14 @@ Rozh Gallery is a Laravel application prepared for local development in Docker. 
 
 The admin panel is not open to every authenticated user. The `users.is_admin` column defaults to false, and `User::canAccessPanel()` allows only an administrator into the `admin` panel. Guests are redirected to the login page. An authenticated non-admin receives HTTP 403.
 
-Product categories, blog categories, and shared tags are implemented. Products, blog posts, carts, orders, discounts, and payments are not implemented yet.
+Categories and shared tags are implemented. One category table serves product lists and blog lists. Products, blog posts, carts, orders, discounts, and payments are not implemented yet.
 
 ## Main features
 
 | Area | What is implemented |
 | --- | --- |
 | Admin panel | Filament 4 at `/admin`, with login and a dashboard |
-| Catalog | Flat product categories, separate blog categories, and shared tags |
+| Catalog | Flat categories for product and blog lists, and shared tags |
 | Authorization | Server-side `FilamentUser` check on `is_admin` |
 | Admin provisioning | Interactive `php artisan make:admin` command |
 | API authentication | Laravel Sanctum token guard |
@@ -359,11 +359,10 @@ Catalog management, available only to an administrator:
 
 | Section | URL |
 | --- | --- |
-| Product categories | <http://localhost:8000/admin/categories> |
-| Blog categories | <http://localhost:8000/admin/blog-categories> |
+| Categories | <http://localhost:8000/admin/categories> |
 | Tags | <http://localhost:8000/admin/tags> |
 
-Product categories can store one public image on the `public` disk under `storage/app/public/categories`. Create the public link once with `docker compose exec app php artisan storage:link`. Categories are flat: a category has no parent. Blog categories are a separate table and have no image. Tags have a name and a slug only. Slugs are unique, generated from the name, and can be edited. A product or a post cannot be attached yet, because those tables do not exist.
+Categories can store one public image on the `public` disk under `storage/app/public/categories`. Create the public link once with `docker compose exec app php artisan storage:link`. Categories are flat: a category has no parent. The `usage` column chooses the public product list, the public blog list, or both. It does not attach the category to a record. Tags have a name and a slug only. Slugs are unique, generated from the name, and can be edited. A product or a post cannot be attached yet, because those tables do not exist. The link tables `categorizables` and `taggables` are ready for that later step.
 
 ## API overview
 
@@ -372,11 +371,11 @@ Public catalog routes return only the fields needed for display. Category and bl
 | Method | Path | Authentication | Success | No credentials |
 | --- | --- | --- | --- | --- |
 | `GET` | `/api/user` | `Authorization: Bearer <token>` | JSON user | `401` in the standard API envelope |
-| `GET` | `/api/categories` | Public | Active product categories | Same JSON list |
-| `GET` | `/api/blog-categories` | Public | Active blog categories | Same JSON list |
+| `GET` | `/api/categories` | Public | Active categories whose usage includes products | Same JSON list |
+| `GET` | `/api/blog-categories` | Public | Active categories whose usage includes posts | Same JSON list |
 | `GET` | `/api/tags` | Public | Tags ordered by name | Same JSON list |
 
-Catalog lists use one JSON envelope: `data`, `message`, `next`, `errors`, `meta`, and `links`. A successful list leaves `message`, `next`, and `errors` null, and `meta` and `links` empty objects. Each product category in `data` contains `id`, `name`, `slug`, `description`, and `image`. `image` is a public URL, or `null`. A blog category contains `id`, `name`, `slug`, and `description`. A tag contains `id`, `name`, and `slug`. These three lists are cached for 300 seconds (`config/catalog.php`). Creating, editing, or deleting a record drops that list's cache only.
+Catalog lists use one JSON envelope: `data`, `message`, `next`, `errors`, `meta`, and `links`. Every list puts its rows in `data.items` and its page counts in `data.page` (`current_page`, `last_page`, `per_page`, `total`). A single record uses `data.item`. Controllers do not choose those keys. A successful list leaves `message` and `errors` null. `meta` stays an empty object. `next` and `links.next` are the next page URL, or null on the last page. Each product category contains `id`, `name`, `slug`, `description`, and `image`. `image` is a public URL, or `null`. A blog category contains `id`, `name`, `slug`, and `description`. A tag contains `id`, `name`, and `slug`. These three GET responses are cached for 300 seconds (`config/catalog.php`) by HTTP middleware. The page size is `list_per_page` (15). The cache key includes the route, the page, and that size. Creating, editing, or deleting a record drops that list's cache after the database commit. Authenticated requests are not cached.
 
 API errors use the same envelope. Web pages and the Filament panel keep Laravel's normal redirects and HTML. The authenticated user endpoint still returns the user object on success.
 
@@ -395,10 +394,10 @@ Issue a token from your own authenticated client code or a controlled Artisan se
 .
 ├── app/
 │   ├── Filament/Resources/
+│   ├── Http/Collections/Category/
+│   ├── Http/Collections/Tag/
 │   ├── Http/Controllers/Api/
-│   ├── Http/Resources/Category/
-│   ├── Http/Resources/BlogCategory/
-│   ├── Http/Resources/Tag/
+│   ├── Http/Middleware/CachePublicCatalog.php
 │   ├── Models/
 │   └── Support/Slug.php
 ├── database/migrations/

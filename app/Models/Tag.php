@@ -7,6 +7,7 @@ use App\Support\CatalogCache;
 use Database\Factories\TagFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 
 class Tag extends Model
 {
@@ -23,7 +24,11 @@ class Tag extends Model
 
     protected static function booted(): void
     {
-        static::saved(fn () => CatalogCache::forget(CatalogCache::TAGS));
-        static::deleted(fn () => CatalogCache::forget(CatalogCache::TAGS));
+        static::saved(function (): void {
+            DB::afterCommit(fn () => CatalogCache::forget(CatalogCache::TAGS));
+        });
+        static::deleted(function (): void {
+            DB::afterCommit(fn () => CatalogCache::forget(CatalogCache::TAGS));
+        });
     }
 }

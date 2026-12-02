@@ -2,9 +2,9 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Http\Collections\Category\BlogCategoryCollection;
 use App\Http\Controllers\Controller;
-use App\Http\Resources\BlogCategory\BlogCategoryMiniResource;
-use App\Models\BlogCategory;
+use App\Models\Category;
 use App\Services\ResponseService;
 use App\Support\CatalogCache;
 use Illuminate\Http\JsonResponse;
@@ -14,18 +14,18 @@ class BlogCategoryController extends Controller
 {
     public function index(Request $request, ResponseService $responses): JsonResponse
     {
-        $categories = CatalogCache::remember(
-            CatalogCache::key(CatalogCache::BLOG_CATEGORIES, $request->only(CatalogCache::BLOG_CATEGORY_QUERY)),
-            function (): array {
-                return BlogCategoryMiniResource::collection(
-                    BlogCategory::query()
-                        ->where('is_active', true)
-                        ->orderBy('name')
-                        ->get(),
-                )->resolve();
-            },
-        );
+        $parameters = CatalogCache::pageParameters($request);
 
-        return $responses->success($categories);
+        $categories = Category::query()
+            ->forPosts()
+            ->active()
+            ->orderBy('name')
+            ->orderBy('id')
+            ->paginate(perPage: $parameters['per_page'], page: $parameters['page']);
+
+        return $responses->paginated(
+            paginator: $categories,
+            collection: BlogCategoryCollection::class,
+        );
     }
 }
